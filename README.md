@@ -11,15 +11,17 @@
 
 ## Overview
 
-Apple Container TUI (`actui`) lets you list, start, stop, delete, commit, and export containers; manage Apple Container machines and local Kubernetes clusters; pull and build images; browse registries; and control the daemon. State-changing actions use command previews, while destructive actions require explicit confirmation.
+Apple Container TUI (`actui`) lets you list, filter, start, stop, delete, commit, and export containers; manage Apple Container machines and local Kubernetes clusters; pull and build images; browse registries; and control the daemon. State-changing actions use command previews, while destructive actions require explicit confirmation.
 
 This repository is a proof-of-concept showcasing [spec-kit](https://www.msbiro.net), a structured AI-assisted development workflow. Full process notes are published on [www.msbiro.net](https://www.msbiro.net).
 
 ## Features
 
-- Container list with action submenus (start / stop / logs / shell / export / commit)
-- Apple Container 1.7.1 machine management (`M`) — list, create (image, name, CPUs, memory, home-mount), inspect, logs, start/stop, edit resources, set default, delete
-- Local Kubernetes cluster management (`k`) via `container cluster` — list (one row per cluster, `N` toggles per-node detail), create (workers with CPU/memory sizing, shared image store, CNI, node image), delete, write kubeconfig (no cluster start or load-image actions exist on 1.7.1; share the local image store at creation instead)
+- Container list with label filtering (`f`, repeatable `--label key` or `key=value`) and action submenus (start / stop / logs / shell / export / commit)
+- Apple Container 1.8.0 machine management (`M`) — list, create (image, name, CPUs, memory, home-mount), inspect, logs, start/stop, edit resources, set default, delete
+- Local Kubernetes cluster management (`k`) via `container cluster` — list (one row per cluster, `N` toggles per-node detail), create (workers with CPU/memory sizing, shared image store, CNI, node image), delete, write kubeconfig (no cluster start or load-image actions exist on 1.8.0; share the local image store at creation instead; the legacy `k8s` alias is not a valid command)
+- Export stopped containers as OCI archives via `container commit` followed by `container image save`, with explicit overwrite confirmation and optional temporary-image cleanup
+- Image list surfaces unreadable-image warnings without failing the listing
 - Safe delete with type-to-confirm
 - Image management (`i`) — list, pull, build, prune, inspect, delete
 - Dedicated registries view (`g`)
@@ -34,7 +36,7 @@ This repository is a proof-of-concept showcasing [spec-kit](https://www.msbiro.n
 ### Prerequisites
 
 - macOS 27.x on Apple Silicon
-- [Apple Container CLI](https://github.com/apple/container) 1.7.1 installed and in `PATH`
+- [Apple Container CLI](https://github.com/apple/container) 1.8.0 installed and in `PATH`
 - Go 1.24+ if building from source
 
 Verify the CLI is available:
@@ -72,6 +74,7 @@ Or download the pre-built `actui-darwin-arm64` binary from the [latest release](
 | Anywhere | `?` | Help screen |
 | Anywhere | `q` | Quit |
 | Container list | `enter` | Open container submenu |
+| Container list | `f` | Filter by label (`key` or `key=value`, space-separated) |
 | Container list | `s` / `t` | Start / Stop selected container |
 | Container list | `d` | Delete (type-to-confirm) |
 | Container list | `i` | Open image management |
@@ -147,7 +150,7 @@ This project demonstrates a hybrid AI-assisted workflow:
 
 ## Security
 
-Repository security is enforced via OSSF Scorecard, Dependabot, and branch protection on `main`. Releases include SBOM (SPDX 2.3 JSON) and GitHub provenance attestations. See [docs/security-automation.md](docs/security-automation.md) and [SECURITY.md](SECURITY.md) for details.
+Repository security is enforced via OSSF Scorecard, Dependabot, and branch protection on `main`. Releases include SBOM (SPDX 2.3 JSON) and GitHub provenance attestations. Apple Container 1.8.0 is required in part for its EXT4 parsing, Unix socket permission, and cluster-admin kubeconfig permission fixes. See [docs/security-automation.md](docs/security-automation.md) and [SECURITY.md](SECURITY.md) for details.
 
 ## Releases & Binaries
 

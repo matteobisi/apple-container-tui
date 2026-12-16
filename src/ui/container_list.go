@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
 	"container-tui/src/models"
@@ -33,11 +34,18 @@ type ContainerListScreen struct {
 	confirm    *TypeToConfirmModal
 	pendingCmd *models.Command
 	hasLoaded  bool
+
+	filterInput   textinput.Model
+	filterEditing bool
+	labels        []string
 }
 
 // NewContainerListScreen creates the container list screen.
 func NewContainerListScreen(executor services.CommandExecutor) ContainerListScreen {
-	return ContainerListScreen{executor: executor}
+	input := textinput.New()
+	input.Placeholder = "key or key=value ..."
+	input.Prompt = "Filter: "
+	return ContainerListScreen{executor: executor, filterInput: input}
 }
 
 // Init fetches the initial container list.
@@ -104,11 +112,50 @@ func (m ContainerListScreen) Update(msg tea.Msg) (ContainerListScreen, tea.Cmd) 
 			return m, nil
 		}
 
+		if m.filterEditing {
+			switch message.Type {
+			case tea.KeyEsc:
+				m.filterEditing = false
+				m.filterInput.Blur()
+				m.filterInput.SetValue(strings.Join(m.labels, " "))
+				m.errorMsg = ""
+				return m, nil
+			case tea.KeyEnter:
+				raw := strings.TrimSpace(m.filterInput.Value())
+				labels := []string{}
+				if raw != "" {
+					labels = strings.Fields(raw)
+				}
+				if err := (services.ListContainersBuilder{Labels: labels}).Validate(); err != nil {
+					m.errorMsg = err.Error()
+					return m, nil
+				}
+				m.labels = labels
+				m.filterEditing = false
+				m.filterInput.Blur()
+				m.errorMsg = ""
+				m.loading = true
+				m.cursor = 0
+				return m, m.fetchContainersCmd(true)
+			default:
+				updatedInput, cmd := m.filterInput.Update(message)
+				m.filterInput = updatedInput
+				return m, cmd
+			}
+		}
+
 		switch message.String() {
 		case "up":
 			m.cursor = max(0, m.cursor-1)
 		case "down", "j":
 			m.cursor = min(len(m.containers)-1, m.cursor+1)
+		case "f":
+			m.filterEditing = true
+			m.errorMsg = ""
+			m.filterInput.SetValue(strings.Join(m.labels, " "))
+			m.filterInput.CursorEnd()
+			m.filterInput.Focus()
+			return m, textinput.Blink
 		case "r":
 			m.loading = true
 			return m, m.fetchContainersCmd(true)
@@ -156,6 +203,11 @@ func (m ContainerListScreen) View() string {
 	if m.errorMsg != "" {
 		builder.WriteString(RenderError("Error: "+m.errorMsg) + "\n\n")
 	}
+	if m.filterEditing {
+		builder.WriteString(m.filterInput.View() + "\n\n")
+	} else if len(m.labels) > 0 {
+		builder.WriteString(RenderMuted("Filter: "+strings.Join(m.labels, " ")+" (f=edit)") + "\n\n")
+	}
 
 	// Render container table
 	table := NewTable([]TableColumn{
@@ -183,8 +235,15 @@ func (m ContainerListScreen) View() string {
 	}
 	builder.WriteString(table.Render(tableWidth, m.cursor))
 	builder.WriteString(strings.Repeat("─", tableWidth) + "\n")
+	if m.hasLoaded && !m.loading && len(m.containers) == 0 {
+		if len(m.labels) > 0 {
+			builder.WriteString(RenderMuted("No containers match the current label filter.") + "\n")
+		} else {
+			builder.WriteString(RenderMuted("No containers found.") + "\n")
+		}
+	}
 
-	builder.WriteString("\n" + RenderMuted("Keys: up/down, enter=submenu, s=start, t=stop, d=delete(!), i=images, M=machines, k=kubernetes, r=refresh, m=manage, ?=help, q=quit") + "\n")
+	builder.WriteString("\n" + RenderMuted("Keys: up/down, enter=submenu, s=start, t=stop, d=delete(!), f=filter, i=images, M=machines, k=kubernetes, r=refresh, m=manage, ?=help, q=quit") + "\n")
 
 	if m.preview != nil {
 		builder.WriteString("\n")
@@ -277,7 +336,7 @@ func (m ContainerListScreen) fetchContainersCmd(force bool) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		builder := services.ListContainersBuilder{}
+		builder := services.ListContainersBuilder{Labels: m.labels}
 		cmd, err := builder.Build()
 		if err != nil {
 			return containerListLoadedMsg{err: err}
@@ -299,6 +358,11 @@ func (m ContainerListScreen) executeCommandCmd(command models.Command) tea.Cmd {
 		result, err := m.executor.Execute(command)
 		return commandExecutedMsg{result: result, err: err}
 	}
+}
+
+// IsFilterEditing reports whether the inline label filter input owns key input.
+func (m ContainerListScreen) IsFilterEditing() bool {
+	return m.filterEditing
 }
 
 func (m *ContainerListScreen) selectedContainer() (models.Container, bool) {

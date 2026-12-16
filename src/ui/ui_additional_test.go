@@ -2,8 +2,11 @@ package ui
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
@@ -83,6 +86,37 @@ func TestContainerListDeleteConfirmation(t *testing.T) {
 	updated, _ = screen.buildAndConfirmDelete()
 	if updated.confirm == nil {
 		t.Fatalf("expected confirm modal")
+	}
+}
+
+func TestContainerListFilterEditingIgnoresQuitKey(t *testing.T) {
+	app := NewAppModel(flowExecutor{result: models.Result{Status: models.ResultSuccess}}, "1.0.0")
+	app.active = ScreenContainerList
+	app.containerList.filterEditing = true
+	app.containerList.filterInput.Focus()
+
+	updated, cmd := app.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	updatedApp, ok := updated.(AppModel)
+	if !ok {
+		t.Fatalf("unexpected model type")
+	}
+	if updatedApp.containerList.filterInput.Value() != "q" {
+		t.Fatalf("expected q to be typed into filter input, got %q", updatedApp.containerList.filterInput.Value())
+	}
+	if cmd != nil {
+		if _, isQuit := cmd().(tea.QuitMsg); isQuit {
+			t.Fatalf("expected editing filter to suppress global quit")
+		}
+	}
+
+	plain := NewAppModel(flowExecutor{result: models.Result{Status: models.ResultSuccess}}, "1.0.0")
+	plain.active = ScreenContainerList
+	_, quitCmd := plain.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'q'}})
+	if quitCmd == nil {
+		t.Fatalf("expected unfocused container list to keep q quit")
+	}
+	if _, isQuit := quitCmd().(tea.QuitMsg); !isQuit {
+		t.Fatalf("expected tea.QuitMsg from unfocused q")
 	}
 }
 
@@ -207,8 +241,59 @@ func TestContainerExportScreenPreview(t *testing.T) {
 	if updated.preview == nil || len(updated.preview.Commands) != 2 {
 		t.Fatalf("expected 2-command export preview")
 	}
+	if updated.preview.Commands[0].Args[0] != "commit" || updated.preview.Commands[1].Args[1] != "save" {
+		t.Fatalf("expected commit then image save commands, got %#v", updated.preview.Commands)
+	}
+	for _, command := range updated.preview.Commands {
+		for _, arg := range command.Args {
+			if arg == "export" || arg == "--image" {
+				t.Fatalf("unsupported command in export preview: %#v", command)
+			}
+		}
+	}
 	if updated.plan == nil || updated.plan.CleanupCommand.Executable == "" {
 		t.Fatalf("expected cleanup command in export plan")
+	}
+}
+
+func TestContainerExportScreenOverwriteAndDirectoryErrors(t *testing.T) {
+	fixed := time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)
+	container := models.Container{ID: "abc", Name: "web", Status: models.ContainerStatusStopped}
+
+	dir := t.TempDir()
+	archivePath := filepath.Join(dir, models.BuildExportArchiveName(container.Name, container.ID, fixed))
+	if err := os.WriteFile(archivePath, []byte("old"), 0o600); err != nil {
+		t.Fatalf("write archive: %v", err)
+	}
+	screen := NewContainerExportScreen(flowExecutor{}).SetContainer(container)
+	screen.Now = func() time.Time { return fixed }
+	screen.input.SetValue(dir)
+	updated, _ := screen.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if updated.preview == nil || updated.plan == nil || !updated.plan.ArchiveExists {
+		t.Fatalf("expected overwrite preview plan")
+	}
+	if !strings.Contains(updated.preview.Title, "Replace") || !strings.Contains(updated.preview.Warning, archivePath) {
+		t.Fatalf("expected overwrite title/warning, got %#v", updated.preview)
+	}
+	if view := updated.View(); !strings.Contains(view, "replace") && !strings.Contains(view, "Replace") {
+		t.Fatalf("expected overwrite warning in view, got %q", view)
+	}
+	canceled, _ := updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	if canceled.preview != nil || canceled.plan != nil {
+		t.Fatalf("expected cancel to clear preview and plan")
+	}
+
+	dir2 := t.TempDir()
+	archiveDir := filepath.Join(dir2, models.BuildExportArchiveName(container.Name, container.ID, fixed))
+	if err := os.Mkdir(archiveDir, 0o700); err != nil {
+		t.Fatalf("make archive directory: %v", err)
+	}
+	screen2 := NewContainerExportScreen(flowExecutor{}).SetContainer(container)
+	screen2.Now = func() time.Time { return fixed }
+	screen2.input.SetValue(dir2)
+	failed, _ := screen2.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if failed.errorMsg == "" || failed.preview != nil {
+		t.Fatalf("expected directory error before preview, got error=%q preview=%#v", failed.errorMsg, failed.preview)
 	}
 }
 

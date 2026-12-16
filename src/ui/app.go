@@ -126,7 +126,7 @@ func (m AppModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.daemonControl, _ = m.daemonControl.Update(message)
 		m.help, _ = m.help.Update(message)
 	case tea.KeyMsg:
-		if keyMatches(message, m.keys.Quit) && !m.machineScreenUsesQForBack() {
+		if keyMatches(message, m.keys.Quit) && !m.machineScreenUsesQForBack() && !m.containerListUsesQForInput() {
 			return m, tea.Quit
 		}
 	case screenChangeMsg:
@@ -688,4 +688,8 @@ func (m AppModel) machineScreenUsesQForBack() bool {
 	default:
 		return false
 	}
+}
+
+func (m AppModel) containerListUsesQForInput() bool {
+	return m.active == ScreenContainerList && m.containerList.IsFilterEditing()
 }

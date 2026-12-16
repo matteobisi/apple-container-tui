@@ -104,7 +104,7 @@ Failure troubleshooting flow:
 - Machine: Macbook M4
 - OS: macOS 27.x
 - Memory: 32GB
-- Apple container version: 1.7.1
+- Apple container version: 1.8.0
 
 ---
 

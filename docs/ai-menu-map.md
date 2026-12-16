@@ -54,16 +54,16 @@ ContainerList
 
 | Screen | Purpose | Entry Trigger | Main UI File | Main Service Files |
 |--------|---------|---------------|--------------|--------------------|
-| ContainerList | Root container browser and quick actions | App start | [src/ui/container_list.go](src/ui/container_list.go) | [src/services/list_containers_builder.go](src/services/list_containers_builder.go), [src/services/container_parser.go](src/services/container_parser.go) |
+| ContainerList | Root container browser, inline label filter (`f`, repeated `--label`), and quick actions | App start | [src/ui/container_list.go](src/ui/container_list.go) | [src/services/list_containers_builder.go](src/services/list_containers_builder.go), [src/services/container_parser.go](src/services/container_parser.go) |
 | ContainerSubmenu | Contextual actions for the selected container | `enter` on container row | [src/ui/container_submenu.go](src/ui/container_submenu.go) | start, stop, logs, shell, export, commit related services under [src/services](src/services) |
 | ContainerLogs | Tail logs for selected container | `logs` action from container submenu | [src/ui/container_logs.go](src/ui/container_logs.go) | [src/services/container_logs_builder.go](src/services/container_logs_builder.go) |
 | ContainerShell | Open shell into a running container | `shell` action from container submenu | [src/ui/container_shell.go](src/ui/container_shell.go) | [src/services/container_exec_builder.go](src/services/container_exec_builder.go) |
-| ContainerExport | Export stopped container to OCI archive | `export` action from container submenu | [src/ui/container_export.go](src/ui/container_export.go) | [src/services/export_workflow.go](src/services/export_workflow.go), [src/services/export_container_builder.go](src/services/export_container_builder.go), [src/services/image_save_builder.go](src/services/image_save_builder.go), [src/services/image_delete_builder.go](src/services/image_delete_builder.go) |
-| ImageList | Root image browser and image-level actions | `i` from container list | [src/ui/image_list.go](src/ui/image_list.go) | [src/services/image_list_builder.go](src/services/image_list_builder.go) |
+| ContainerExport | Export stopped container to OCI archive (`container commit` + `container image save`, overwrite confirmation) | `export` action from container submenu | [src/ui/container_export.go](src/ui/container_export.go) | [src/services/export_workflow.go](src/services/export_workflow.go), [src/services/commit_container_builder.go](src/services/commit_container_builder.go), [src/services/image_save_builder.go](src/services/image_save_builder.go), [src/services/image_delete_builder.go](src/services/image_delete_builder.go) |
+| ImageList | Root image browser, image-level actions, and non-fatal unreadable-image warning display | `i` from container list | [src/ui/image_list.go](src/ui/image_list.go) | [src/services/image_list_builder.go](src/services/image_list_builder.go), [src/services/container_parser.go](src/services/container_parser.go) |
 | ImageSubmenu | Contextual actions for selected image | `enter` on image row | [src/ui/image_submenu.go](src/ui/image_submenu.go) | image inspect and delete services under [src/services](src/services) |
 | ImageInspect | Render detailed image metadata | `inspect` action from image submenu | [src/ui/image_inspect.go](src/ui/image_inspect.go) | [src/services/image_inspect_builder.go](src/services/image_inspect_builder.go) |
 | ImagePull | Pull image workflow with preview | `p` from image list | [src/ui/image_pull.go](src/ui/image_pull.go) | [src/services/pull_image_builder.go](src/services/pull_image_builder.go) |
-| Registries | View runtime-managed registry logins from Apple Container 1.7.1 JSON | `g` from image list | [src/ui/registries.go](src/ui/registries.go) | [src/services/registry_list_builder.go](src/services/registry_list_builder.go), [src/services/registry_parser.go](src/services/registry_parser.go) |
+| Registries | View runtime-managed registry logins from Apple Container 1.8.0 JSON | `g` from image list | [src/ui/registries.go](src/ui/registries.go) | [src/services/registry_list_builder.go](src/services/registry_list_builder.go), [src/services/registry_parser.go](src/services/registry_parser.go) |
 | MachineList | Root container machine browser | `M` from container list | [src/ui/machine_list.go](src/ui/machine_list.go) | [src/services/machine_list_builder.go](src/services/machine_list_builder.go), [src/services/machine_parser.go](src/services/machine_parser.go) |
 | MachineSubmenu | Contextual actions for selected machine | `enter` on machine row | [src/ui/machine_submenu.go](src/ui/machine_submenu.go) | start, stop, delete, set-default related services under [src/services](src/services) |
 | MachineInspect | Render detailed machine metadata | `inspect` action from machine submenu | [src/ui/machine_inspect.go](src/ui/machine_inspect.go) | [src/services/machine_inspect_builder.go](src/services/machine_inspect_builder.go) |
@@ -86,6 +86,7 @@ ContainerList
 - File: [src/ui/container_list.go](src/ui/container_list.go)
 - Normal actions:
   - `enter` opens [src/ui/container_submenu.go](src/ui/container_submenu.go)
+  - `f` opens the inline label filter (`key` or `key=value`, whitespace-separated, applied as repeated `--label` flags; `esc` cancels and an empty apply clears)
   - `s` previews start
   - `t` previews stop
   - `d` opens delete confirmation
@@ -102,7 +103,14 @@ ContainerList
   - Running container: stop, logs, shell, commit
   - Stopped container: start, logs, export, commit
 - Commit prompts for an image reference inline, then previews `container commit <id> <reference>` via [src/services/commit_container_builder.go](src/services/commit_container_builder.go)
+- Export previews `container commit <id> <generated-ref>` then `container image save --output <archive> <generated-ref>` via [src/services/export_workflow.go](src/services/export_workflow.go); an existing archive sets `ArchiveExists` and requires preview confirmation, directory targets fail pre-execution, and cleanup previews `container image rm <generated-ref>`
 - If a new container-specific workflow is added, this is the default insertion point
+
+### Container Label Filter
+
+- Inline filter state and the `f` entry live in [src/ui/container_list.go](src/ui/container_list.go) (`filterInput`, `filterEditing`, `labels`, `IsFilterEditing`)
+- Criteria composition and validation live in [src/services/list_containers_builder.go](src/services/list_containers_builder.go): whitespace-separated criteria become repeated `--label` flags after `--all`; empty inputs clear, empty keys are rejected, first-`=` splits key/value, and values pass through verbatim
+- Filters survive refresh and post-action reloads; actions target only visible rows; [src/ui/app.go](src/ui/app.go) suppresses the global `q` quit while the input is focused
 
 ### Image Branch
 
@@ -113,6 +121,7 @@ ContainerList
   - `g` opens [src/ui/registries.go](src/ui/registries.go)
   - `b` opens [src/ui/file_picker.go](src/ui/file_picker.go)
   - `n` opens prune confirmation
+- Image listing captures successful `container image list` stderr as `warningMsg` and renders it non-fatally alongside readable images (1.8.0 unreadable-image behavior); non-zero exits keep the existing error path
 - If a new image-level workflow is added, this is the default insertion point
 
 ### Machine Branch
@@ -124,14 +133,15 @@ ContainerList
   - `r` refreshes the machine list
 - Submenu actions are owned by [src/ui/machine_submenu.go](src/ui/machine_submenu.go): inspect, logs, start/stop, edit resources, set default, delete
 - Resource edits route through [src/ui/machine_edit_resources.go](src/ui/machine_edit_resources.go) and [src/services/machine_set_builder.go](src/services/machine_set_builder.go); creation previews via [src/services/machine_create_builder.go](src/services/machine_create_builder.go) (`container machine create`, optional `--cpus/--memory/--home-mount`)
-- Machine list parsing is owned by [src/services/machine_parser.go](src/services/machine_parser.go); it must accept Apple Container 1.7.1 `status` and numeric byte `memory` fields as well as older `state`/string-memory fixtures
-- Registry parsing is owned by [src/services/registry_parser.go](src/services/registry_parser.go); it must preserve Apple Container 1.7.1 `name`, `username`, `creationDate`, and `modificationDate` fields
+- Machine list parsing is owned by [src/services/machine_parser.go](src/services/machine_parser.go); it must accept Apple Container 1.8.0 `status` and numeric byte `memory` fields as well as older `state`/string-memory fixtures
+- Registry parsing is owned by [src/services/registry_parser.go](src/services/registry_parser.go); it must preserve Apple Container 1.8.0 `name`, `username`, `creationDate`, and `modificationDate` fields
 
-### Kubernetes Branch (Apple Container 1.7.1)
+### Kubernetes Branch (Apple Container 1.8.0)
 
 - File: [src/ui/container_list.go](src/ui/container_list.go)
 - `k` opens [src/ui/kubernetes_cluster_list.go](src/ui/kubernetes_cluster_list.go), which lists with `container cluster list` (one row per cluster) and toggles per-node topology with `N` (`container cluster list --nodes`); `c` opens cluster creation and `enter` opens [src/ui/kubernetes_cluster_submenu.go](src/ui/kubernetes_cluster_submenu.go)
-- The submenu owns refresh, delete, create, write-config, and back behavior — there is intentionally no start action (upstream removed it in 1.5.0; 1.6.x/1.7.x `cluster` has no start subcommand) and no load-image action (upstream removed `cluster load-image` in 1.7.1; share the local image store at creation with `--shared-image-store` instead)
+- The submenu owns refresh, delete, create, write-config, and back behavior — there is intentionally no start action (upstream removed it in 1.5.0; 1.6.x/1.7.x/1.8.x `cluster` has no start subcommand) and no load-image action (upstream removed the `cluster load-image` subcommand in the previous minor release; share the local image store at creation with `--shared-image-store` instead)
+- `container cluster` is the only local-cluster command family on 1.8.0; the legacy `k8s` alias is an unknown command and must not be offered. `cluster write-config` writes kubeconfig with owner-only permissions upstream.
 - Kubernetes command composition is owned by [src/services/kubernetes_builders.go](src/services/kubernetes_builders.go) (`container cluster` family: sized `--workers` specs, `--shared-image-store` and `--cni` on create); list parsing is owned by [src/services/kubernetes_parser.go](src/services/kubernetes_parser.go) (accepts both the one-row-per-cluster and `--nodes` per-node shapes)
 - Create and write-config require command previews; delete requires the exact cluster name in the type-to-confirm modal; all operations honor dry-run through the shared executor
 
@@ -182,6 +192,13 @@ ContainerList
 2. Add or update command builders in [src/services](src/services)
 3. If status shape changes, update [src/services/daemon_parser.go](src/services/daemon_parser.go)
 4. Keep unknown-state fallback behavior intact unless intentionally changing it
+
+### Change the Container Label Filter
+
+1. Update composition/validation and its tests in [src/services/list_containers_builder.go](src/services/list_containers_builder.go) and [src/services/services_test.go](src/services/services_test.go)
+2. Update input/apply/clear/refresh behavior, empty state, and key hints in [src/ui/container_list.go](src/ui/container_list.go) and its UI-flow tests
+3. Keep the filter-editing quit guard in [src/ui/app.go](src/ui/app.go) aligned with `IsFilterEditing()`
+4. Update this map whenever ownership or input syntax changes
 
 ### Change the Kubernetes Workflow
 

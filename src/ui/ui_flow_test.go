@@ -65,6 +65,92 @@ func TestContainerListUpdateFlows(t *testing.T) {
 	}
 }
 
+type recordingListExecutor struct {
+	commands []models.Command
+	stdout   string
+}
+
+func (r *recordingListExecutor) Execute(cmd models.Command) (models.Result, error) {
+	r.commands = append(r.commands, cmd)
+	return models.Result{Stdout: r.stdout, Status: models.ResultSuccess}, nil
+}
+
+func TestContainerListFilterFlow(t *testing.T) {
+	exec := &recordingListExecutor{stdout: "CONTAINER ID  IMAGE  COMMAND  CREATED  STATUS  PORTS\n"}
+	screen := NewContainerListScreen(exec)
+
+	opened, _ := screen.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	if !opened.filterEditing {
+		t.Fatalf("expected filter editing to open on f")
+	}
+	opened.filterInput.SetValue("env=prod tier")
+
+	applied, cmd := opened.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if cmd == nil || applied.filterEditing {
+		t.Fatalf("expected filter apply to leave editing and fetch")
+	}
+	if strings.Join(applied.labels, " ") != "env=prod tier" {
+		t.Fatalf("unexpected applied labels: %#v", applied.labels)
+	}
+	loaded, ok := cmd().(containerListLoadedMsg)
+	if !ok || loaded.err != nil {
+		t.Fatalf("unexpected filter fetch result: %#v", cmd())
+	}
+	if len(exec.commands) == 0 || strings.Join(exec.commands[len(exec.commands)-1].Args, " ") != "list --all --label env=prod --label tier" {
+		t.Fatalf("unexpected filter command: %#v", exec.commands)
+	}
+
+	refreshed, refreshCmd := applied.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	if refreshCmd == nil {
+		t.Fatalf("expected refresh command")
+	}
+	if loaded, ok := refreshCmd().(containerListLoadedMsg); !ok || loaded.err != nil {
+		t.Fatalf("unexpected refresh result: %#v", loaded)
+	}
+	if strings.Join(exec.commands[len(exec.commands)-2].Args, " ") != "list --all --label env=prod --label tier" {
+		t.Fatalf("expected refresh to preserve filters: %#v", exec.commands)
+	}
+	if strings.Join(refreshed.labels, " ") != "env=prod tier" {
+		t.Fatalf("expected labels preserved across refresh: %#v", refreshed.labels)
+	}
+
+	clearing, _ := refreshed.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	clearing.filterInput.SetValue("")
+	cleared, clearCmd := clearing.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if clearCmd == nil || len(cleared.labels) != 0 {
+		t.Fatalf("expected empty filter to clear labels")
+	}
+	if _, ok := clearCmd().(containerListLoadedMsg); !ok {
+		t.Fatalf("unexpected clear fetch result")
+	}
+	if strings.Join(exec.commands[len(exec.commands)-1].Args, " ") != "list --all" {
+		t.Fatalf("expected cleared list command, got %#v", exec.commands[len(exec.commands)-1])
+	}
+
+	invalid, _ := screen.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	invalid.filterInput.SetValue("=value")
+	invalidUpdated, invalidCmd := invalid.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if invalidCmd != nil || invalidUpdated.errorMsg == "" || !invalidUpdated.filterEditing {
+		t.Fatalf("expected invalid filter to stay editing with error and no command")
+	}
+
+	empty := NewContainerListScreen(exec)
+	empty.hasLoaded = true
+	empty.labels = []string{"env=prod"}
+	empty.containers = nil
+	if view := empty.View(); !strings.Contains(view, "No containers match the current label filter") {
+		t.Fatalf("expected filtered empty state, got %q", view)
+	}
+
+	cancel := applied.Update
+	openedCancel, _ := cancel(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	openedCancel.filterInput.SetValue("wrong")
+	canceled, _ := openedCancel.Update(tea.KeyMsg{Type: tea.KeyEscape})
+	if canceled.filterEditing || strings.Join(canceled.labels, " ") != "env=prod tier" || canceled.filterInput.Value() != "env=prod tier" {
+		t.Fatalf("expected esc to cancel edits and restore applied filter: %#v %q", canceled.labels, canceled.filterInput.Value())
+	}
+}
+
 func TestContainerListView(t *testing.T) {
 	screen := NewContainerListScreen(flowExecutor{})
 	screen.errorMsg = "oops"
@@ -284,10 +370,10 @@ func TestKubernetesFlow(t *testing.T) {
 
 	submenu := NewKubernetesClusterSubmenuScreen(flowExecutor{}).SetCluster(cluster)
 	if strings.Contains(submenu.View(), "Start cluster") {
-		t.Fatalf("start action must not be offered on container 1.7.1")
+		t.Fatalf("start action must not be offered on container 1.8.0")
 	}
 	if strings.Contains(submenu.View(), "Load image") {
-		t.Fatalf("load-image action must not be offered on container 1.7.1")
+		t.Fatalf("load-image action must not be offered on container 1.8.0")
 	}
 	submenu.cursor = 1
 	updatedSubmenu, _ := submenu.Update(tea.KeyMsg{Type: tea.KeyEnter})
