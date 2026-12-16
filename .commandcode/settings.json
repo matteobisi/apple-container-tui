@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(for:*)",
+      "Shell(do:*)",
+      "Shell(container:*)",
+      "Shell(done:*)",
+      "Shell(container cluster create --help 2>&1; echo \"===LOAD===\"; container cluster load-image --help 2>&1 | head -n 60; echo \"===LIST===\"; container cluster list --help 2>&1 | head -n 60; echo \"===DELETE===\"; container cluster delete --help 2>&1 | head -n 60; echo \"===WRITE-CONFIG===\"; container cluster write-config --help 2>&1 | head -n 60; echo \"===K8S compat?===\"; container k8s --help 2>&1 | head -n 20; echo \"===NETWORK CREATE===\"; container network create --help 2>&1 | head -n 80; echo \"===VOLUME===\"; container volume create --help 2>&1 | head -n 40; container volume list --help 2>&1 | head -n 40)",
+      "Shell(mkdir:*)",
+      "Shell(echo \"--- top-level new cmds check ---\"; container stats --help 2>&1 | head -n 30; echo; echo \"=== container clean --help ===\"; container clean --help 2>&1; echo; echo \"=== container copy --help ===\"; container copy --help 2>&1 | head -n 40; echo; echo \"=== container inspect --help ===\"; container inspect --help 2>&1 | head -n 40; echo; echo \"=== container commit --help ===\"; container commit --help 2>&1; echo; echo \"=== container system logs --help ===\"; container system logs --help 2>&1 | head -n 30; echo; echo \"=== container system version --help / output ===\"; container system version 2>&1 | head -n 40 sw_vers 2>&1)",
+      "Shell(bash .specify/scripts/bash/setup-plan.sh --json)",
+      "Shell(git:*)",
+      "Shell(bash .specify/scripts/bash/check-prerequisites.sh --json --require-tasks --include-tasks 2 >& 1)",
+      "Shell(go:*)",
+      "Shell(gh pr create --base main --head 016-container-1-7-support --title \"Update actui for Apple Container 1.7.1\" --body \"## Summary Updates actui from Apple Container 1.6.1 to 1.7.1 (verified against installed CLI 1.7.1, commit a15b460, on macOS 27.2). ## Breaking changes handled - **Removed \\`cluster load-image\\`** (subcommand gone on 1.7.1): deleted builder, screen, submenu option, app wiring, and tests. Replaced with **\\`--shared-image-store\\`** toggle on cluster creation (the upstream-blessed replacement). - **One-row-per-cluster list**: parser now accepts both the 1.7.1 aggregate shape (\\`NAME NODES K8S VERSION STATE\\`) and the per-node \\`--nodes\\` shape. List screen gains an \\`N\\` toggle for node detail. - **Worker sizing**: \\`--workers count=<n>,cpus=<n>,memory=<size>\\` (repeatable), validated before preview. - Lifecycle commands no longer operate on cluster nodes upstream: actui never targeted node IDs, so this surfaces through existing error paths only. ## Docs - README: 1.7.1 backend, macOS 27.x prerequisite, current \\`k\\` operation set. - user-guide, ai-menu-map, binary-build-automation, copilot instructions updated; constitution amended 26.x -> 27.x with rationale. ## Validation - \\`go build ./...\\`, \\`go vet ./...\\`, \\`go test ./...\\` all pass. - Live checks: no \\`load-image\\` references in \\`src/\\`, binary builds, \\`container cluster list\\` / \\`--nodes\\` shapes confirmed. Note: the 1.7.1 release notes mention \\`cluster run\\`, but installed 1.7.1 has no such subcommand — \\`--shared-image-store\\` is a \\`cluster create\\` flag per installed help output. Recorded in research.md. \" 2>&1 | tail -n 5)"
+    ],
+    "deny": [],
+    "defaultMode": "default"
+  }
+}

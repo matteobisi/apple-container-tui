@@ -2,15 +2,15 @@
 
 ## Overview
 
-Apple Container TUI is a keyboard-first terminal UI for listing containers,
-starting or stopping them, committing filesystems to images, exporting stopped containers, managing Apple Container 1.7.1
+Apple Container TUI is a keyboard-first terminal UI for listing and filtering containers,
+starting or stopping them, committing filesystems to images, exporting stopped containers, managing Apple Container 1.8.0
 machines, pulling images, building from Containerfiles, browsing runtime registries, and managing the
 Apple Container daemon. It also manages local Apple Container Kubernetes clusters. Every state-changing action shows a command preview before execution, with optional dry-run mode for safe practice; destructive actions require type-to-confirm.
 
 ## Prerequisites
 
 - macOS 27.x on Apple Silicon
-- Apple Container CLI 1.7.1 installed and in PATH
+- Apple Container CLI 1.8.0 installed and in PATH
 - Go 1.24+ if building from source
 
 Verify the CLI is available:
@@ -87,12 +87,21 @@ ASCII screenshot:
 +------------------------------------------------------+
 ```
 
+## Workflow: Filter Containers by Label
+
+1. Press `f` from the container list to open the inline filter input.
+2. Enter one or more label criteria separated by spaces: a bare `key` matches containers that have that label, and `key=value` matches an exact literal value. Multiple criteria combine with AND using repeatable `--label` flags.
+3. Press `enter` to apply the filter. The active filter appears above the list, survives refresh (`r`), and `esc` cancels edits. Press `f` and clear the field (or press `enter` with an empty field) to restore the full list.
+4. Invalid criteria such as an empty key are rejected with a readable message before any command runs. A filter with no matches shows an empty-state message and keeps the clear-filter route available.
+5. Actions such as start, stop, delete, or the submenu always operate only on the selected visible container.
+
 ## Workflow: Image Management (List, Pull, Build, Prune)
 
 1. Press `i` from the main screen to open image list
 2. Press `p` to pull, `g` to view runtime registries, `b` to build, or `n` to prune unused images
 3. For prune, type `prune` to confirm
 4. Image list refreshes automatically after operations
+5. On Apple Container 1.8.0, unreadable images are reported as warnings and omitted by the CLI; actui keeps the readable images visible and shows the warning without treating the listing as failed
 
 ASCII screenshot:
 
@@ -127,7 +136,7 @@ ASCII screenshot:
 3. Review runtime-managed registry entries by hostname and username
 4. Press `r` to refresh or `esc` to return to the image list
 
-The Registries screen reads Apple Container 1.7.1 JSON output, including `name`, `username`, `creationDate`, and `modificationDate` fields.
+The Registries screen reads Apple Container 1.8.0 JSON output, including `name`, `username`, `creationDate`, and `modificationDate` fields.
 
 ## Workflow: Manage Container Machines
 
@@ -159,7 +168,7 @@ Machine listing reads `container machine list --format json` (`status` field and
 
 1. Press `k` from the main container list to open local Kubernetes clusters.
 2. Press `r` to refresh, `c` to create a cluster, `N` to toggle between the one-row-per-cluster summary and the per-node (`--nodes`) detail, or `enter` on a cluster to open its action menu.
-3. The action menu supports refresh, write-config, delete, and create — there is no cluster start and no load-image action on Apple Container 1.7.1 (restart a stopped node by deleting the cluster and creating it again; share the local image store at creation so nodes pull local images directly). The underlying commands are `container cluster list`, `container cluster list --nodes`, `container cluster create`, `container cluster write-config`, and `container cluster delete`.
+3. The action menu supports refresh, write-config, delete, and create — there is no cluster start action and no load-image action on Apple Container 1.8.0 (restart a stopped node by deleting the cluster and creating it again; share the local image store at creation so nodes pull local images directly). The underlying commands are `container cluster list`, `container cluster list --nodes`, `container cluster create`, `container cluster write-config`, and `container cluster delete`. The legacy `k8s` alias is not a valid command on 1.8.0; `container cluster` is the only local-cluster command family, and `cluster write-config` writes kubeconfig with owner-only permissions.
 4. Cluster creation supports sized worker nodes (`--workers count=<n>,cpus=<n>,memory=<size>`, repeatable for multiple groups; a bare count also works), the shared image store (`--shared-image-store`), a CNI manifest path or `NONE` (`--cni`), CPUs, memory, remove-on-stop, and a node image.
 5. Create and write-config show a command preview before execution. For delete, type the exact cluster name; `esc` cancels and returns safely.
 6. Run `./actui --dry-run` to inspect commands without changing local clusters.
@@ -171,9 +180,10 @@ The cluster list presents an empty-state message when no local clusters exist. I
 1. Select a stopped container and press `enter`
 2. Choose `Export container`
 3. Enter a destination directory
-4. Review the export and save preview
+4. Review the export preview: `container commit <container-id> <generated-image>` followed by `container image save --output <archive-path> <generated-image>`
 5. Confirm to create an OCI tar archive in the selected directory
-6. Choose whether to delete the temporary exported image after the archive is written
+6. If the computed archive path already exists, the preview identifies the overwrite and requires explicit confirmation; cancel leaves the existing file untouched. A directory at the computed archive path is rejected before execution.
+7. After success, choose whether to delete the temporary exported image (`container image rm <generated-image>`) after the archive is written
 
 ## Workflow: Build from Containerfile/Dockerfile
 
@@ -278,7 +288,8 @@ Logs are stored at:
 - "daemon is not running" -> open Daemon screen and start it
 - "daemon status unknown" -> refresh the daemon screen; if it persists, inspect `container system status --format json` directly
 - Build errors -> ensure a Containerfile or Dockerfile exists in the chosen folder
-- Export errors -> confirm the destination directory exists and is writable
+- Image list warning -> Apple Container 1.8.0 omitted unreadable images; readable entries remain usable
+- Export errors -> confirm the destination directory exists and is writable, and that the computed archive path is not a directory
 - Permission errors -> confirm your user can run the CLI commands without sudo
 
 ## Help Screen

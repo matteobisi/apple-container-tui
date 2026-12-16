@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -85,6 +87,60 @@ func TestContainerListSelectedContainerEmpty(t *testing.T) {
 	screen := NewContainerListScreen(fakeExecutor{})
 	if _, ok := screen.selectedContainer(); ok {
 		t.Fatalf("expected no selection")
+	}
+}
+
+type imageListExecutor struct {
+	commands []models.Command
+	result   models.Result
+	err      error
+}
+
+func (e *imageListExecutor) Execute(cmd models.Command) (models.Result, error) {
+	e.commands = append(e.commands, cmd)
+	return e.result, e.err
+}
+
+func TestImageListWarningTolerance(t *testing.T) {
+	exec := &imageListExecutor{result: models.Result{
+		Status: models.ResultSuccess,
+		Stdout: "NAME   TAG     DIGEST\nnginx  latest  sha256:abc\n",
+		Stderr: "warning: skipped 1 unreadable image\n",
+	}}
+	screen := NewImageListScreen(exec)
+	loaded, ok := screen.fetchImagesCmd()().(imageListLoadedMsg)
+	if !ok || loaded.err != nil || loaded.warning == "" || len(loaded.images) != 1 {
+		t.Fatalf("unexpected image list load: %#v", loaded)
+	}
+	updated, _ := screen.Update(loaded)
+	if updated.errorMsg != "" || !strings.Contains(updated.warningMsg, "skipped 1 unreadable image") {
+		t.Fatalf("expected non-fatal warning, got error=%q warning=%q", updated.errorMsg, updated.warningMsg)
+	}
+	if view := updated.View(); !strings.Contains(view, "skipped 1 unreadable image") {
+		t.Fatalf("expected warning in view, got %q", view)
+	}
+
+	exec.result.Stderr = ""
+	loaded = updated.fetchImagesCmd()().(imageListLoadedMsg)
+	cleared, _ := updated.Update(loaded)
+	if cleared.warningMsg != "" {
+		t.Fatalf("expected warning cleared on warning-free success, got %q", cleared.warningMsg)
+	}
+
+	failing := &imageListExecutor{result: models.Result{Status: models.ResultError, Stderr: "boom"}, err: errors.New("boom")}
+	failedScreen := NewImageListScreen(failing)
+	failedMsg := failedScreen.fetchImagesCmd()()
+	failedUpdated, _ := failedScreen.Update(failedMsg)
+	if failedUpdated.errorMsg == "" {
+		t.Fatalf("expected non-zero failure to set errorMsg")
+	}
+
+	emptyExec := &imageListExecutor{result: models.Result{Status: models.ResultSuccess, Stdout: "NAME  TAG  DIGEST\n"}}
+	emptyScreen := NewImageListScreen(emptyExec)
+	emptyMsg := emptyScreen.fetchImagesCmd()()
+	emptyUpdated, _ := emptyScreen.Update(emptyMsg)
+	if !strings.Contains(emptyUpdated.errorMsg, "No images found") {
+		t.Fatalf("expected empty-state message, got %q", emptyUpdated.errorMsg)
 	}
 }
 

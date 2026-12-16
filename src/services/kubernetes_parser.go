@@ -7,7 +7,7 @@ import (
 )
 
 // ParseKubernetesList parses the whitespace tables printed by
-// `container cluster list`: the 1.7.1 default one-row-per-cluster shape
+// `container cluster list`: the 1.8.0 default one-row-per-cluster shape
 // (NAME NODES K8S VERSION STATE) and the per-node `--nodes` shape
 // (CLUSTER NODE ROLE STATE CPUS MEMORY ADDR PORTS).
 func ParseKubernetesList(output string) ([]models.KubernetesCluster, error) {
@@ -79,7 +79,7 @@ func isKubernetesRole(value string) bool {
 	return strings.Contains(value, "control-plane") || value == "worker"
 }
 
-// isAggregateClusterRow reports whether fields look like a 1.7.1 default
+// isAggregateClusterRow reports whether fields look like a 1.8.0 default
 // one-row-per-cluster line (no role token, trailing state token).
 func isAggregateClusterRow(fields []string) bool {
 	if len(fields) < 3 {

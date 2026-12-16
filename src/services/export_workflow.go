@@ -17,6 +17,7 @@ type ContainerExportPlan struct {
 	DestinationDirectory string
 	GeneratedImageRef    string
 	ArchivePath          string
+	ArchiveExists        bool
 	Commands             []models.Command
 	CleanupCommand       models.Command
 }
@@ -57,13 +58,17 @@ func (s ExportWorkflowService) Plan(container models.Container, destinationDirec
 	now := s.Now()
 	imageRef := models.BuildExportImageReference(container.Name, container.ID, now)
 	archivePath := filepath.Join(destination, models.BuildExportArchiveName(container.Name, container.ID, now))
-	if _, err := os.Stat(archivePath); err == nil {
-		return ContainerExportPlan{}, errors.New("generated export archive already exists")
+	archiveExists := false
+	if info, err := os.Stat(archivePath); err == nil {
+		if info.IsDir() {
+			return ContainerExportPlan{}, fmt.Errorf("archive path is an existing directory: %s", archivePath)
+		}
+		archiveExists = true
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return ContainerExportPlan{}, fmt.Errorf("cannot validate export archive path: %w", err)
 	}
 
-	exportCmd, err := (ExportContainerBuilder{ContainerID: container.ID, ImageReference: imageRef}).Build()
+	exportCmd, err := (CommitContainerBuilder{ContainerID: container.ID, Reference: imageRef}).Build()
 	if err != nil {
 		return ContainerExportPlan{}, err
 	}
@@ -81,6 +86,7 @@ func (s ExportWorkflowService) Plan(container models.Container, destinationDirec
 		DestinationDirectory: destination,
 		GeneratedImageRef:    imageRef,
 		ArchivePath:          archivePath,
+		ArchiveExists:        archiveExists,
 		Commands:             []models.Command{exportCmd, saveCmd},
 		CleanupCommand:       cleanupCmd,
 	}, nil
@@ -92,12 +98,12 @@ func (s ExportWorkflowService) Execute(plan ContainerExportPlan) (ExportWorkflow
 		return ExportWorkflowResult{}, errors.New("executor is required")
 	}
 	if len(plan.Commands) < 2 {
-		return ExportWorkflowResult{}, errors.New("export plan requires at least export and save commands")
+		return ExportWorkflowResult{}, errors.New("export plan requires at least commit and save commands")
 	}
 
 	var stdoutParts []string
 	var stderrParts []string
-	stepNames := []string{"export", "save", "cleanup"}
+	stepNames := []string{"commit", "save", "cleanup"}
 
 	for index, command := range plan.Commands[:2] {
 		result, err := s.Executor.Execute(command)

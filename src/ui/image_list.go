@@ -10,8 +10,9 @@ import (
 )
 
 type imageListLoadedMsg struct {
-	images []models.Image
-	err    error
+	images  []models.Image
+	warning string
+	err     error
 }
 
 type imageListActionMsg struct {
@@ -21,14 +22,15 @@ type imageListActionMsg struct {
 
 // ImageListScreen shows local images and image actions.
 type ImageListScreen struct {
-	executor services.CommandExecutor
-	images   []models.Image
-	cursor   int
-	width    int
-	loading  bool
-	errorMsg string
-	result   *models.Result
-	confirm  *TypeToConfirmModal
+	executor   services.CommandExecutor
+	images     []models.Image
+	cursor     int
+	width      int
+	loading    bool
+	errorMsg   string
+	warningMsg string
+	result     *models.Result
+	confirm    *TypeToConfirmModal
 }
 
 func NewImageListScreen(executor services.CommandExecutor) ImageListScreen {
@@ -49,8 +51,10 @@ func (m ImageListScreen) Update(msg tea.Msg) (ImageListScreen, tea.Cmd) {
 		m.loading = false
 		if message.err != nil {
 			m.errorMsg = message.err.Error()
+			m.warningMsg = ""
 			return m, nil
 		}
+		m.warningMsg = strings.TrimSpace(message.warning)
 		m.images = message.images
 		if m.cursor >= len(m.images) {
 			m.cursor = max(0, len(m.images)-1)
@@ -157,6 +161,9 @@ func (m ImageListScreen) View() string {
 	if m.errorMsg != "" {
 		builder.WriteString("\n" + RenderError("Error: "+m.errorMsg) + "\n")
 	}
+	if m.warningMsg != "" {
+		builder.WriteString("\n" + RenderWarning("Warning: "+m.warningMsg) + "\n")
+	}
 	if m.result != nil {
 		builder.WriteString("\n" + RenderResult(*m.result) + "\n")
 	}
@@ -175,13 +182,13 @@ func (m ImageListScreen) fetchImagesCmd() tea.Cmd {
 		}
 		result, err := m.executor.Execute(cmd)
 		if err != nil {
-			return imageListLoadedMsg{err: err}
+			return imageListLoadedMsg{err: err, warning: strings.TrimSpace(result.Stderr)}
 		}
 		images, parseErr := services.ParseImageList(result.Stdout)
 		if parseErr != nil {
-			return imageListLoadedMsg{err: parseErr}
+			return imageListLoadedMsg{err: parseErr, warning: strings.TrimSpace(result.Stderr)}
 		}
-		return imageListLoadedMsg{images: images}
+		return imageListLoadedMsg{images: images, warning: strings.TrimSpace(result.Stderr)}
 	}
 }
 

@@ -1,8 +1,9 @@
 # container-tui Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-04-04
+Auto-generated from all feature plans. Last updated: 2026-12-16
 
 ## Active Technologies
+- Apple Container CLI 1.8.0 backend, label filtering (`--label`), export commit+save flow, image-list warnings, and 1.8.0 command contracts (017-container-1-8-support)
 - Local filesystem (config.toml, JSONL logs) (001-rename-binary-actui)
 - Go 1.21 + Bubbletea v1.2.4 (TUI framework), Bubbles v0.20.0 (TUI components), Cobra v1.8.1 (CLI), Viper v1.19.0 (config) (002-refactor-menu-images)
 - Local filesystem for logs and config (~/Library/Application Support/actui/), JSONL command logs (002-refactor-menu-images)
@@ -42,6 +43,7 @@ tests/
 Go 1.21+ (chosen for optimal balance of productivity, performance, binary distribution, and TUI library maturity): Follow standard conventions
 
 ## Recent Changes
+- 017-container-1-8-support: Apple Container 1.8.0 label filter, export commit+save with overwrite confirmation, image unreadable warning visibility, README/docs sweep
 - 012-security-hardening-quick-wins: Added Go 1.24 (TUI application); YAML (GitHub Actions workflows); Markdown (SECURITY.md) + `actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32` (v4.1.0, Node 24 compatible)
 
 

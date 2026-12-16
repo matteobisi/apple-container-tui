@@ -10,6 +10,7 @@ type CommandPreviewModal struct {
 	Title    string
 	Command  models.Command
 	Commands []models.Command
+	Warning  string
 }
 
 // View renders the command preview modal.
@@ -26,5 +27,9 @@ func (m CommandPreviewModal) View() string {
 	for _, command := range commands {
 		lines = append(lines, command.String())
 	}
-	return RenderTitle(title) + "\n\n" + strings.Join(lines, "\n") + "\n\n" + RenderMuted("Confirm (y/n)")
+	view := RenderTitle(title) + "\n\n" + strings.Join(lines, "\n")
+	if strings.TrimSpace(m.Warning) != "" {
+		view = view + "\n\n" + RenderWarning(m.Warning)
+	}
+	return view + "\n\n" + RenderMuted("Confirm (y/n)")
 }

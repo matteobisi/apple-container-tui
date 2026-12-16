@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -34,6 +35,7 @@ type ContainerExportScreen struct {
 	result    *models.Result
 	progress  ProgressModel
 	width     int
+	Now       func() time.Time
 }
 
 func NewContainerExportScreen(executor services.CommandExecutor) ContainerExportScreen {
@@ -41,7 +43,7 @@ func NewContainerExportScreen(executor services.CommandExecutor) ContainerExport
 	input.Placeholder = "."
 	input.Prompt = "Destination directory: "
 	input.Focus()
-	return ContainerExportScreen{executor: executor, input: input, progress: NewProgressModel()}
+	return ContainerExportScreen{executor: executor, input: input, progress: NewProgressModel(), Now: time.Now}
 }
 
 func (m ContainerExportScreen) SetContainer(container models.Container) ContainerExportScreen {
@@ -138,6 +140,7 @@ func (m ContainerExportScreen) Update(msg tea.Msg) (ContainerExportScreen, tea.C
 				return m, m.executeExportCmd(*m.plan)
 			case "n", "esc":
 				m.preview = nil
+				m.plan = nil
 				return m, nil
 			}
 			return m, nil
@@ -150,13 +153,22 @@ func (m ContainerExportScreen) Update(msg tea.Msg) (ContainerExportScreen, tea.C
 			return m, func() tea.Msg { return screenChangeMsg{target: ScreenHelp} }
 		case "enter":
 			workflow := services.NewExportWorkflowService(m.executor)
+			if m.Now != nil {
+				workflow.Now = m.Now
+			}
 			plan, err := workflow.Plan(m.container, strings.TrimSpace(m.input.Value()))
 			if err != nil {
 				m.errorMsg = err.Error()
 				return m, nil
 			}
 			m.plan = &plan
-			m.preview = &CommandPreviewModal{Title: "Export Container", Commands: plan.Commands}
+			title := "Export Container"
+			warning := ""
+			if plan.ArchiveExists {
+				title = "Export Container - Replace Existing Archive"
+				warning = fmt.Sprintf("Archive already exists at %s and will be replaced after confirmation.", plan.ArchivePath)
+			}
+			m.preview = &CommandPreviewModal{Title: title, Commands: plan.Commands, Warning: warning}
 			return m, nil
 		}
 	}

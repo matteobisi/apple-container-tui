@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,6 +130,29 @@ func TestCommitContainerBuilder(t *testing.T) {
 	}
 	if _, err := (CommitContainerBuilder{ContainerID: "abc123"}).Build(); err == nil {
 		t.Fatal("expected missing image reference error")
+	}
+}
+
+func TestListContainersBuilder(t *testing.T) {
+	cmd, err := (ListContainersBuilder{}).Build()
+	if err != nil || strings.Join(cmd.Args, " ") != "list --all" {
+		t.Fatalf("unexpected default list command: %v %v", cmd, err)
+	}
+
+	filtered, err := (ListContainersBuilder{Labels: []string{" env=prod ", "tier"}}).Build()
+	if err != nil || strings.Join(filtered.Args, " ") != "list --all --label env=prod --label tier" {
+		t.Fatalf("unexpected filtered list command: %v %v", filtered, err)
+	}
+
+	equalsValue, err := (ListContainersBuilder{Labels: []string{"com.example.key=a=b", "empty="}}).Build()
+	if err != nil || strings.Join(equalsValue.Args, " ") != "list --all --label com.example.key=a=b --label empty=" {
+		t.Fatalf("expected literal first-equals values and empty value to pass through: %v %v", equalsValue, err)
+	}
+
+	for _, labels := range [][]string{{""}, {"   "}, {"=value"}, {"  =value"}} {
+		if _, err := (ListContainersBuilder{Labels: labels}).Build(); err == nil {
+			t.Fatalf("expected validation error for labels %#v", labels)
+		}
 	}
 }
 
@@ -469,13 +493,32 @@ func TestExportWorkflowPlanAndExecute(t *testing.T) {
 	if len(plan.Commands) != 2 {
 		t.Fatalf("expected 2 commands, got %d", len(plan.Commands))
 	}
-	if plan.Commands[0].Args[0] != "export" || plan.Commands[1].Args[1] != "save" || plan.CleanupCommand.Args[2] != plan.GeneratedImageRef {
-		t.Fatalf("unexpected export command sequence: %#v %#v", plan.Commands, plan.CleanupCommand)
+	if strings.Join(plan.Commands[0].Args, " ") != "commit abc123 "+plan.GeneratedImageRef {
+		t.Fatalf("unexpected commit command: %#v", plan.Commands[0])
+	}
+	if strings.Join(plan.Commands[1].Args, " ") != "image save --output "+plan.ArchivePath+" "+plan.GeneratedImageRef {
+		t.Fatalf("unexpected save command: %#v", plan.Commands[1])
+	}
+	if plan.CleanupCommand.Args[2] != plan.GeneratedImageRef {
+		t.Fatalf("unexpected cleanup command: %#v", plan.CleanupCommand)
+	}
+	for _, command := range append(append([]models.Command{}, plan.Commands...), plan.CleanupCommand) {
+		if len(command.Args) > 0 && command.Args[0] == "export" {
+			t.Fatalf("unsupported export command leaked into plan: %#v", command)
+		}
+		for _, arg := range command.Args {
+			if arg == "--image" {
+				t.Fatalf("unsupported --image flag leaked into plan: %#v", command)
+			}
+		}
+	}
+	if plan.ArchiveExists {
+		t.Fatalf("expected no existing archive")
 	}
 
 	exec := &queueExecutor{
 		results: []models.Result{
-			{Status: models.ResultSuccess, Stdout: "exported"},
+			{Status: models.ResultSuccess, Stdout: "committed"},
 			{Status: models.ResultSuccess, Stdout: "saved"},
 		},
 		errs: []error{nil, nil},
@@ -489,10 +532,75 @@ func TestExportWorkflowPlanAndExecute(t *testing.T) {
 		t.Fatalf("expected success, got %#v", result.Result)
 	}
 	if len(exec.commands) != 2 {
-		t.Fatalf("expected export and save only, got %#v", exec.commands)
+		t.Fatalf("expected commit and save only, got %#v", exec.commands)
 	}
 	if strings.Contains(result.Result.Stdout, "cleanup") {
 		t.Fatalf("did not expect cleanup output, got %#v", result.Result)
+	}
+}
+
+func TestExportWorkflowOverwriteAndDirectoryGuards(t *testing.T) {
+	dir := t.TempDir()
+	workflow := NewExportWorkflowService(nil)
+	workflow.Now = func() time.Time {
+		return time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)
+	}
+	container := models.Container{ID: "abc123", Name: "web", Status: models.ContainerStatusStopped}
+	plan, err := workflow.Plan(container, dir)
+	if err != nil {
+		t.Fatalf("unexpected initial plan error: %v", err)
+	}
+	if err := os.WriteFile(plan.ArchivePath, []byte("existing"), 0o600); err != nil {
+		t.Fatalf("write existing archive: %v", err)
+	}
+	overwritePlan, err := workflow.Plan(container, dir)
+	if err != nil {
+		t.Fatalf("expected existing archive plan to succeed: %v", err)
+	}
+	if !overwritePlan.ArchiveExists {
+		t.Fatalf("expected ArchiveExists true")
+	}
+	if err := os.Remove(plan.ArchivePath); err != nil {
+		t.Fatalf("remove archive file: %v", err)
+	}
+	if err := os.Mkdir(plan.ArchivePath, 0o700); err != nil {
+		t.Fatalf("create directory at archive path: %v", err)
+	}
+	if _, err := workflow.Plan(container, dir); err == nil || !strings.Contains(strings.ToLower(err.Error()), "directory") {
+		t.Fatalf("expected readable directory error, got %v", err)
+	}
+}
+
+func TestExportWorkflowPartialFailure(t *testing.T) {
+	dir := t.TempDir()
+	workflow := NewExportWorkflowService(nil)
+	workflow.Now = func() time.Time {
+		return time.Date(2026, 3, 31, 12, 0, 0, 0, time.UTC)
+	}
+	plan, err := workflow.Plan(models.Container{ID: "abc123", Name: "web", Status: models.ContainerStatusStopped}, dir)
+	if err != nil {
+		t.Fatalf("unexpected plan error: %v", err)
+	}
+	exec := &queueExecutor{
+		results: []models.Result{
+			{Status: models.ResultSuccess, Stdout: "committed"},
+			{Status: models.ResultError, Stderr: "save failed"},
+		},
+		errs: []error{nil, errors.New("save failed")},
+	}
+	workflow.Executor = exec
+	result, err := workflow.Execute(plan)
+	if err == nil {
+		t.Fatalf("expected execution error")
+	}
+	if result.Result.Status != models.ResultError {
+		t.Fatalf("expected error result, got %#v", result.Result)
+	}
+	if len(exec.commands) != 2 {
+		t.Fatalf("expected commit and save attempts only, got %#v", exec.commands)
+	}
+	if strings.Contains(result.Result.Stdout, "Exported OCI archive") {
+		t.Fatalf("failed export must not claim archive success: %#v", result.Result)
 	}
 }
 
